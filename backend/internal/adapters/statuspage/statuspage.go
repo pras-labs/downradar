@@ -161,6 +161,7 @@ func (s *Statuspage) Fetch(ctx context.Context, t adapters.Target) (adapters.Rep
 		global = adapters.Worst(statuses...)
 	}
 	rep.Global = global
+	rep.IncidentsAuthoritative = true
 
 	for _, inc := range sum.Incidents {
 		out := adapters.Incident{

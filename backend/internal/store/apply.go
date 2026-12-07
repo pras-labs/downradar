@@ -124,6 +124,26 @@ func (s *Store) ApplyReport(ctx context.Context, serviceID int64, rep adapters.R
 		}
 	}
 
+	// A feed that lists every open incident also tells us which ones ended: they
+	// are the open rows it no longer mentions. The feed does not say when, so the
+	// poll time stands in for the resolve time.
+	if rep.IncidentsAuthoritative {
+		listed := make([]string, 0, len(rep.Incidents))
+		for _, inc := range rep.Incidents {
+			if inc.SourceID != "" {
+				listed = append(listed, inc.SourceID)
+			}
+		}
+		if _, err := tx.Exec(ctx, `
+			update incidents
+			set status = 'resolved', resolved_at = now(), updated_at = now()
+			where service_id = $1 and resolved_at is null and source_id <> all($2)`,
+			serviceID, listed,
+		); err != nil {
+			return false, fmt.Errorf("apply: resolve missing incidents: %w", err)
+		}
+	}
+
 	if _, err := tx.Exec(ctx,
 		`update services set last_polled_at = now(), next_poll_at = null, poll_refusals = 0
 		 where id = $1`, serviceID,

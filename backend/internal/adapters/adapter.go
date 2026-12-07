@@ -71,9 +71,17 @@ type Incident struct {
 }
 
 type Report struct {
-	Global          Health
-	Components      []ComponentStatus
-	Incidents       []Incident
+	Global     Health
+	Components []ComponentStatus
+	Incidents  []Incident
+
+	// IncidentsAuthoritative says the vendor's feed lists every incident that is
+	// still open, so an open incident missing from Incidents has been resolved
+	// at the source. Statuspage's summary works this way: it drops an incident
+	// once it is resolved and never reports it again. Adapters whose feed is a
+	// window of recent history leave it false and their rows are left alone.
+	IncidentsAuthoritative bool
+
 	PageID          string
 	FetchedAt       time.Time
 	SourceUpdatedAt time.Time

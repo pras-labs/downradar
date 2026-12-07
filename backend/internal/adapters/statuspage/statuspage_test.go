@@ -68,6 +68,9 @@ func TestStatuspageFetch(t *testing.T) {
 		}
 	}
 
+	if !rep.IncidentsAuthoritative {
+		t.Error("a Statuspage report must be authoritative for open incidents")
+	}
 	if len(rep.Incidents) != 2 {
 		t.Fatalf("incidents = %d, want 2", len(rep.Incidents))
 	}
