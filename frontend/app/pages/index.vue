@@ -236,6 +236,14 @@ const visible = computed(() => {
   return sorted.map((vendor) => ({ ...vendor, mark: marks.value.get(vendor.slug) ?? null }))
 })
 
+// Starred services, kept in this browser. Read after mount, so the cached
+// server HTML is the same for everyone and nothing is starred until then.
+const favourites = useFavourites()
+onMounted(() => favourites.load())
+
+const favouriteCards = computed(() => visible.value.filter((v) => favourites.has(v.slug)))
+const otherCards = computed(() => visible.value.filter((v) => !favourites.has(v.slug)))
+
 // A card saying "no match" under a filter that is out of sight is a puzzle, so
 // the pick that emptied the list is named, along with what to do about it.
 const emptyTitle = computed(() =>
@@ -528,53 +536,45 @@ useSeoMeta({
         </div>
       </div>
 
-      <section v-else class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <NuxtLink
-          v-for="v in visible"
-          :key="v.slug"
-          :to="ownedSlugs.has(v.slug) ? `/services/${v.slug}` : `/${v.slug}`"
-          class="card bg-base-100 border border-base-300 hover:border-primary transition-colors"
-        >
-          <div class="card-body p-4">
-            <div class="flex items-start gap-3">
-              <VendorLogo :src="v.logoUrl" :name="v.name" :size="40" />
-              <div class="min-w-0 flex-1">
-                <div class="flex items-center justify-between gap-2">
-                  <h2 class="text-lg font-semibold leading-snug">{{ v.name }}</h2>
-                  <span class="flex shrink-0 items-center gap-1.5">
-                    <span
-                      v-if="v.mark"
-                      role="img"
-                      :aria-label="v.mark.label"
-                      :title="v.mark.label"
-                    >
-                      <BellIcon class="h-4 w-4" :class="v.mark.cls" />
-                    </span>
-                    <StatusBadge :status="v.status" size="sm" />
-                  </span>
-                </div>
-                <p class="flex items-center gap-1.5 text-xs opacity-60">
-                  <span>{{ v.category || 'service' }}</span>
-                  <span
-                    v-if="privateSlugs.has(v.slug)"
-                    class="badge badge-ghost badge-sm"
-                    title="Private: only you can see this one."
-                  >
-                    private
-                  </span>
-                </p>
-              </div>
-            </div>
-
-            <div class="mt-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs opacity-60">
-              <span>{{ v.components }} components</span>
-              <span>
-                <LiveAgo :at="v.changedAt" /> in this state &middot; checked <LiveAgo :at="v.lastPolledAt" />
-              </span>
-            </div>
+      <template v-else>
+        <!-- Starred services stay above the rest, so they are in reach without
+             scrolling. They follow the same search and chips as the list, and a
+             service is drawn once: here or below, not both. -->
+        <section v-if="favouriteCards.length" aria-labelledby="favourites-heading" class="mb-8">
+          <h2 id="favourites-heading" class="mb-3 text-sm font-semibold uppercase tracking-wide opacity-70">
+            Favourites
+          </h2>
+          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <ServiceCard
+              v-for="v in favouriteCards"
+              :key="v.slug"
+              :vendor="v"
+              :to="ownedSlugs.has(v.slug) ? `/services/${v.slug}` : `/${v.slug}`"
+              :mark="v.mark"
+              :is-private="privateSlugs.has(v.slug)"
+            />
           </div>
-        </NuxtLink>
-      </section>
+        </section>
+
+        <section v-if="otherCards.length" :aria-label="favouriteCards.length ? 'All other services' : 'Services'">
+          <h2
+            v-if="favouriteCards.length"
+            class="mb-3 text-sm font-semibold uppercase tracking-wide opacity-70"
+          >
+            All services
+          </h2>
+          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <ServiceCard
+              v-for="v in otherCards"
+              :key="v.slug"
+              :vendor="v"
+              :to="ownedSlugs.has(v.slug) ? `/services/${v.slug}` : `/${v.slug}`"
+              :mark="v.mark"
+              :is-private="privateSlugs.has(v.slug)"
+            />
+          </div>
+        </section>
+      </template>
     </template>
 
     <p v-if="visible.length && visible.length !== vendors.length" class="mt-6 text-sm opacity-60">
