@@ -7,6 +7,12 @@ const incidents = computed(() => props.vendor.incidents ?? [])
 const events = computed(() => props.vendor.recentEvents ?? [])
 const openIncidents = computed(() => incidents.value.filter((i) => !i.resolvedAt))
 
+// Statuspage grades an incident as none, minor, major or critical. The two
+// worst grades get the red banner and everything else, including vendors that
+// give no grade, the amber one.
+const incidentTone = (impact?: string) =>
+  impact === 'major' || impact === 'critical' ? 'alert-error' : 'alert-warning'
+
 // A status page can report a hundred components, so the table is searchable. The
 // list is already here, so the filter runs in the browser: it is instant, and the
 // page stays one cached fetch that everybody gets the same copy of.
@@ -467,20 +473,47 @@ const shownComponents = computed(() => {
       </p>
     </section>
 
-    <details
+    <section
       v-if="openIncidents.length"
-      class="collapse collapse-arrow mb-6 rounded-box border border-base-300 bg-base-100 shadow-sm"
+      aria-label="Open incidents"
+      class="mb-6 space-y-3"
     >
-      <summary class="collapse-title flex items-center gap-2 font-semibold">
-        <span class="badge badge-warning badge-sm">{{ openIncidents.length }}</span>
-        <span>Open incident{{ openIncidents.length > 1 ? 's' : '' }}</span>
-      </summary>
-      <div class="collapse-content">
-        <ul class="list-disc list-inside text-sm">
-          <li v-for="i in openIncidents" :key="i.sourceId">{{ i.name }}</li>
-        </ul>
+      <div
+        v-for="i in openIncidents"
+        :key="i.sourceId"
+        role="status"
+        class="alert alert-vertical items-start sm:alert-horizontal"
+        :class="incidentTone(i.impact)"
+      >
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="font-semibold">{{ i.name }}</h2>
+            <span v-if="i.impact" class="badge badge-sm">{{ i.impact }}</span>
+            <span class="badge badge-ghost badge-sm">{{ i.status }}</span>
+          </div>
+          <p v-if="i.latestUpdate" class="mt-2 whitespace-pre-line break-words text-sm">
+            {{ i.latestUpdate }}
+          </p>
+          <p class="mt-2 text-xs opacity-70">
+            <template v-if="i.latestUpdateAt">
+              Updated <LiveAgo :at="i.latestUpdateAt" long />
+            </template>
+            <template v-else-if="i.startedAt">
+              Started <LiveAgo :at="i.startedAt" long />
+            </template>
+            <a
+              v-if="i.url"
+              :href="i.url"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="link ml-2"
+            >
+              Official notice
+            </a>
+          </p>
+        </div>
       </div>
-    </details>
+    </section>
 
     <LiftedTabs label="Service details">
       <template #tabs>

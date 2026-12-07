@@ -15,6 +15,16 @@ semantic versioning.
 - VocalStack status pages, read from the JSON their page calls.
 - The 2GIS platform status page, read from the JSON its page calls.
 - Google Search, Google Workspace and Google Cloud status pages, read from their dashboards.
+- A vendor page opens with a banner for each open incident, showing its impact, the
+  newest update the vendor posted and a link to the official notice, in place of the
+  collapsed list of titles. The update text is read for Statuspage vendors for now.
+
+### Fixed
+
+- Statuspage vendors no longer keep showing incidents that were resolved long ago.
+  A resolved incident drops out of the page's summary, and the row was never closed,
+  so it stayed open forever. An open incident that the summary no longer lists is now
+  marked resolved at the poll time.
 
 ## [0.8.0]
 

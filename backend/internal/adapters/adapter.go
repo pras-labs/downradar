@@ -62,12 +62,26 @@ type Incident struct {
 	StartedAt  time.Time
 	ResolvedAt *time.Time
 	URL        string
+
+	// LatestUpdate is the plain-text body of the newest update the vendor posted
+	// on the incident, and LatestUpdateAt is when it was posted. Both are empty
+	// for vendors whose adapters do not read incident updates.
+	LatestUpdate   string
+	LatestUpdateAt *time.Time
 }
 
 type Report struct {
-	Global          Health
-	Components      []ComponentStatus
-	Incidents       []Incident
+	Global     Health
+	Components []ComponentStatus
+	Incidents  []Incident
+
+	// IncidentsAuthoritative says the vendor's feed lists every incident that is
+	// still open, so an open incident missing from Incidents has been resolved
+	// at the source. Statuspage's summary works this way: it drops an incident
+	// once it is resolved and never reports it again. Adapters whose feed is a
+	// window of recent history leave it false and their rows are left alone.
+	IncidentsAuthoritative bool
+
 	PageID          string
 	FetchedAt       time.Time
 	SourceUpdatedAt time.Time
