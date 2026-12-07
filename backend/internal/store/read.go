@@ -61,6 +61,9 @@ type IncidentView struct {
 	StartedAt  *time.Time `json:"startedAt,omitempty"`
 	ResolvedAt *time.Time `json:"resolvedAt,omitempty"`
 	URL        string     `json:"url,omitempty"`
+
+	LatestUpdate   string     `json:"latestUpdate,omitempty"`
+	LatestUpdateAt *time.Time `json:"latestUpdateAt,omitempty"`
 }
 
 // GeneratedSummary is the short, machine-written description kept beside the
@@ -260,7 +263,8 @@ func (s *Store) GetVendor(ctx context.Context, slug string, viewer Viewer) (*Ven
 	}
 
 	incRows, err := s.pool.Query(ctx, `
-		select source_id, name, status, coalesce(impact, ''), started_at, resolved_at, coalesce(url, '')
+		select source_id, name, status, coalesce(impact, ''), started_at, resolved_at, coalesce(url, ''),
+		       coalesce(latest_update, ''), latest_update_at
 		from incidents
 		where service_id = $1
 		order by started_at desc nulls last
@@ -271,7 +275,7 @@ func (s *Store) GetVendor(ctx context.Context, slug string, viewer Viewer) (*Ven
 	for incRows.Next() {
 		var i IncidentView
 		if err := incRows.Scan(&i.SourceID, &i.Name, &i.Status, &i.Impact,
-			&i.StartedAt, &i.ResolvedAt, &i.URL); err != nil {
+			&i.StartedAt, &i.ResolvedAt, &i.URL, &i.LatestUpdate, &i.LatestUpdateAt); err != nil {
 			incRows.Close()
 			return nil, fmt.Errorf("read: scan incident: %w", err)
 		}

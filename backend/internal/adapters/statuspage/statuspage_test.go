@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -137,5 +138,71 @@ func TestStatuspageHTTPError(t *testing.T) {
 	}
 	if rep.RetryAfter != 2*time.Minute {
 		t.Errorf("RetryAfter = %v, want the 2m the page asked for", rep.RetryAfter)
+	}
+}
+
+func TestStatuspageLatestIncidentUpdate(t *testing.T) {
+	fixture, err := os.ReadFile(filepath.Join("testdata", "elastic_summary.json"))
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(fixture)
+	}))
+	defer srv.Close()
+
+	rep, err := NewStatuspage(srv.Client()).Fetch(context.Background(), adapters.Target{
+		Slug: "elastic", URL: srv.URL, Kind: KindStatuspage,
+	})
+	if err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	if len(rep.Incidents) != 1 {
+		t.Fatalf("incidents = %d, want 1", len(rep.Incidents))
+	}
+	inc := rep.Incidents[0]
+	if inc.Name != "Connectivity disruption for AWS Bahrain (me-south-1)" || inc.Impact != "major" {
+		t.Errorf("incident = %q / %q", inc.Name, inc.Impact)
+	}
+	if !strings.HasPrefix(inc.LatestUpdate, "Update — Incident ongoing. AWS Bahrain") {
+		t.Errorf("LatestUpdate = %q", inc.LatestUpdate)
+	}
+	if !strings.Contains(inc.LatestUpdate, "\n\nAssume the region is unavailable") {
+		t.Error("paragraph breaks were lost")
+	}
+	want := time.Date(2026, 9, 21, 15, 21, 45, 779000000, time.UTC)
+	if inc.LatestUpdateAt == nil || !inc.LatestUpdateAt.Equal(want) {
+		t.Errorf("LatestUpdateAt = %v, want %v", inc.LatestUpdateAt, want)
+	}
+}
+
+func TestStatuspageLatestUpdatePicksNewestByTime(t *testing.T) {
+	body := `{"page":{"id":"p1"},"status":{"indicator":"minor","description":"x"},"components":[],"incidents":[{
+		"id":"i1","name":"n","status":"investigating","impact":"minor",
+		"created_at":"2026-01-01T00:00:00Z","shortlink":"https://stspg.io/x",
+		"incident_updates":[
+			{"body":"older","created_at":"2026-01-01T01:00:00Z","display_at":"2026-01-01T01:00:00Z"},
+			{"body":"<p>newest &amp; <b>best</b></p><p>second</p>","created_at":"2026-01-01T03:00:00Z","display_at":"2026-01-01T03:00:00Z"},
+			{"body":"middle","created_at":"2026-01-01T02:00:00Z","display_at":"2026-01-01T02:00:00Z"}]}]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+
+	rep, err := NewStatuspage(srv.Client()).Fetch(context.Background(), adapters.Target{
+		Slug: "x", URL: srv.URL, Kind: KindStatuspage,
+	})
+	if err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	if got, want := rep.Incidents[0].LatestUpdate, "newest & best\nsecond"; got != want {
+		t.Errorf("LatestUpdate = %q, want %q", got, want)
+	}
+}
+
+func TestPlainTextCapsLength(t *testing.T) {
+	got := plainText(strings.Repeat("a", maxUpdateRunes+50))
+	if n := len([]rune(got)); n != maxUpdateRunes+1 {
+		t.Errorf("runes = %d, want %d", n, maxUpdateRunes+1)
 	}
 }

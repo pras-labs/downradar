@@ -62,6 +62,12 @@ type Incident struct {
 	StartedAt  time.Time
 	ResolvedAt *time.Time
 	URL        string
+
+	// LatestUpdate is the plain-text body of the newest update the vendor posted
+	// on the incident, and LatestUpdateAt is when it was posted. Both are empty
+	// for vendors whose adapters do not read incident updates.
+	LatestUpdate   string
+	LatestUpdateAt *time.Time
 }
 
 type Report struct {

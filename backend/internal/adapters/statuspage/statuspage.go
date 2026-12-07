@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -72,6 +74,11 @@ type spSummary struct {
 		CreatedAt  time.Time  `json:"created_at"`
 		ResolvedAt *time.Time `json:"resolved_at"`
 		Shortlink  string     `json:"shortlink"`
+		Updates    []struct {
+			Body      string    `json:"body"`
+			CreatedAt time.Time `json:"created_at"`
+			DisplayAt time.Time `json:"display_at"`
+		} `json:"incident_updates"`
 	} `json:"incidents"`
 }
 
@@ -156,7 +163,7 @@ func (s *Statuspage) Fetch(ctx context.Context, t adapters.Target) (adapters.Rep
 	rep.Global = global
 
 	for _, inc := range sum.Incidents {
-		rep.Incidents = append(rep.Incidents, adapters.Incident{
+		out := adapters.Incident{
 			SourceID:   inc.ID,
 			Name:       inc.Name,
 			Status:     inc.Status,
@@ -164,10 +171,55 @@ func (s *Statuspage) Fetch(ctx context.Context, t adapters.Target) (adapters.Rep
 			StartedAt:  inc.CreatedAt.UTC(),
 			ResolvedAt: inc.ResolvedAt,
 			URL:        inc.Shortlink,
-		})
+		}
+		// Statuspage lists updates newest first, but the order is not part of
+		// its contract, so the newest one is picked by its own timestamp.
+		bestAt := time.Time{}
+		for _, u := range inc.Updates {
+			at := u.DisplayAt
+			if at.IsZero() {
+				at = u.CreatedAt
+			}
+			body := plainText(u.Body)
+			if body == "" || !at.After(bestAt) {
+				continue
+			}
+			bestAt = at
+			out.LatestUpdate = body
+		}
+		if out.LatestUpdate != "" {
+			at := bestAt.UTC()
+			out.LatestUpdateAt = &at
+		}
+		rep.Incidents = append(rep.Incidents, out)
 	}
 
 	return rep, nil
+}
+
+var (
+	htmlBreak = regexp.MustCompile(`(?i)<\s*(br\s*/?|/p|/li|/div)\s*>`)
+	htmlTag   = regexp.MustCompile(`<[^>]*>`)
+	blankRuns = regexp.MustCompile(`\n{3,}`)
+)
+
+// maxUpdateRunes keeps one very long post from filling the page and the table.
+const maxUpdateRunes = 2000
+
+// plainText turns an update body into text that is safe to render as text: tags
+// are dropped, entities are decoded, and line breaks survive. Statuspage bodies
+// are usually plain already, but the field is free text.
+func plainText(s string) string {
+	s = htmlBreak.ReplaceAllString(s, "\n")
+	s = htmlTag.ReplaceAllString(s, "")
+	s = html.UnescapeString(s)
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = blankRuns.ReplaceAllString(s, "\n\n")
+	s = strings.TrimSpace(s)
+	if r := []rune(s); len(r) > maxUpdateRunes {
+		s = strings.TrimSpace(string(r[:maxUpdateRunes])) + "…"
+	}
+	return s
 }
 
 func init() {

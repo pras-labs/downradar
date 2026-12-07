@@ -36,6 +36,8 @@ export interface Incident {
   startedAt?: string | null
   resolvedAt?: string | null
   url?: string
+  latestUpdate?: string
+  latestUpdateAt?: string | null
 }
 
 export interface GeneratedSummary {

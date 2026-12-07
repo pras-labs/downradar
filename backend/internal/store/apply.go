@@ -104,17 +104,21 @@ func (s *Store) ApplyReport(ctx context.Context, serviceID int64, rep adapters.R
 		}
 		if _, err := tx.Exec(ctx, `
 			insert into incidents (service_id, source_id, name, status, impact,
-			                       started_at, resolved_at, url, updated_at)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, now())
+			                       started_at, resolved_at, url,
+			                       latest_update, latest_update_at, updated_at)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now())
 			on conflict (service_id, source_id) do update set
 				name        = excluded.name,
 				status      = excluded.status,
 				impact      = excluded.impact,
 				resolved_at = excluded.resolved_at,
 				url         = excluded.url,
+				latest_update    = excluded.latest_update,
+				latest_update_at = excluded.latest_update_at,
 				updated_at  = now()`,
 			serviceID, inc.SourceID, inc.Name, inc.Status, nullify(inc.Impact),
 			nullTime(inc.StartedAt), inc.ResolvedAt, nullify(inc.URL),
+			nullify(inc.LatestUpdate), inc.LatestUpdateAt,
 		); err != nil {
 			return false, fmt.Errorf("apply: upsert incident %s: %w", inc.SourceID, err)
 		}
