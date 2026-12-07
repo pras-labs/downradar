@@ -206,3 +206,30 @@ func TestPlainTextCapsLength(t *testing.T) {
 		t.Errorf("runes = %d, want %d", n, maxUpdateRunes+1)
 	}
 }
+
+// Twilio's page reports times with a Pacific offset and can list an incident
+// with no updates yet; neither should break the banner data.
+func TestStatuspageIncidentOffsetsAndNoUpdates(t *testing.T) {
+	body := `{"page":{"id":"p1"},"status":{"indicator":"minor","description":"x"},"components":[],"incidents":[
+		{"id":"a","name":"with offset","status":"identified","impact":"minor","created_at":"2026-11-30T05:45:49.962-08:00",
+		 "incident_updates":[{"body":"text","created_at":"2026-12-06T22:32:22.417-08:00","display_at":"2026-12-06T22:32:22.417-08:00"}]},
+		{"id":"b","name":"no updates","status":"investigating","impact":"minor","created_at":"2026-12-01T00:00:00Z","incident_updates":[]}]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+
+	rep, err := NewStatuspage(srv.Client()).Fetch(context.Background(), adapters.Target{
+		Slug: "x", URL: srv.URL, Kind: KindStatuspage,
+	})
+	if err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	want := time.Date(2026, 12, 7, 6, 32, 22, 417000000, time.UTC)
+	if at := rep.Incidents[0].LatestUpdateAt; at == nil || !at.Equal(want) || at.Location() != time.UTC {
+		t.Errorf("LatestUpdateAt = %v, want %v in UTC", at, want)
+	}
+	if rep.Incidents[1].LatestUpdate != "" || rep.Incidents[1].LatestUpdateAt != nil {
+		t.Errorf("incident without updates carries %q / %v", rep.Incidents[1].LatestUpdate, rep.Incidents[1].LatestUpdateAt)
+	}
+}
