@@ -14,6 +14,8 @@ semantic versioning.
   can be set up without the shell.
 - VocalStack status pages, read from the JSON their page calls.
 - The 2GIS platform status page, read from the JSON its page calls.
+- Visitors can star a service, on its card or its page, and starred services
+  are listed first on the front page. Stars are kept in the browser only.
 - Google Search, Google Workspace and Google Cloud status pages, read from their dashboards.
 
 ## [0.8.0]

@@ -123,6 +123,7 @@ if (vendor.value) {
               Quick edit
             </button>
           </ClientOnly>
+          <FavouriteButton :slug="vendor.slug" :name="vendor.name" />
           <AlertBell
             :slug="vendor.slug"
             :name="vendor.name"
