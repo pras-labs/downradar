@@ -1,0 +1,124 @@
+# Self-contained stack for a single Linux VM: builds from the checked-out source
+# and puts Caddy in front. Meant for testing a branch or running a small
+# install, not for the CI/registry deploy that compose.prod.yml serves.
+#
+# Run from the repository root:
+#   docker compose -f deploy/vm/compose.yml --env-file .env up -d --build
+# (deploy/vm/vm.sh wraps this.)
+#
+# Only Caddy publishes ports. The browser talks to Caddy, Caddy to the Nuxt
+# server, and Nuxt proxies /api/v1/** to the Go API on the compose network, so
+# the API needs no public address and no CORS.
+
+name: downradar
+
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-downradar}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-downradar}
+    volumes:
+      # postgres:18 keeps PGDATA under /var/lib/postgresql/18/docker; mounting
+      # at .../data would create an anonymous volume and lose data on `down`.
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-downradar} -d ${POSTGRES_DB:-downradar}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+    image: downradar-api:vm
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: ../../.env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-downradar}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-downradar}?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+      HTTP_ADDR: ":8080"
+      SERVICES_FILE: /etc/downradar/services.yaml
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # A Secure cookie is dropped by the browser over plain http, which makes
+      # sign in fail silently. The .env template sets false for http-by-IP and
+      # the runbook says to flip it when a domain and HTTPS are in place.
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL in .env (e.g. http://203.0.113.10)}
+    volumes:
+      - ../../services.yaml:/etc/downradar/services.yaml:ro
+      - ../../seed:/app/seed:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  web:
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile
+      args:
+        NUXT_PAGE_CACHE_SECONDS: ${NUXT_PAGE_CACHE_SECONDS:-60}
+    image: downradar-web:vm
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    env_file: ../../.env
+    environment:
+      NUXT_API_BASE: http://api:8080
+      NUXT_TELEMETRY_DISABLED: "1"
+      NUXT_PUBLIC_SITE_URL: ${PUBLIC_URL}
+      NUXT_PUBLIC_GITHUB_REPO: ${GITHUB_REPO:-}
+      NUXT_INTERNAL_TOKEN: ${INTERNAL_TOKEN:?set INTERNAL_TOKEN in .env}
+      PORT: "3000"
+      HOST: "0.0.0.0"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      # ":80" serves plain http on any hostname or IP. A bare domain such as
+      # "downradar.example.com" makes Caddy obtain a Let's Encrypt certificate
+      # automatically (ports 80 and 443 must reach this VM).
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  db-data:
+  redis-data:
+  caddy-data:
+  caddy-config:
