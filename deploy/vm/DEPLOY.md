@@ -11,7 +11,7 @@ for downradar.info and expects prebuilt images.
 
 Tested in a sandbox: images build, all five containers go healthy, migrations
 run, `downradar-seed` loads 75 vendors, and the site and `/api/v1/vendors` answer
-through Caddy. Not tested: Let's Encrypt (needs a real domain), email, OAuth,
+through Caddy over plain HTTP. Not tested: the domain/HTTPS path (Let's Encrypt needs a real domain and DNS), email, OAuth,
 and a clean-VM Docker install. The sandbox had no outbound DNS from containers,
 so vendor polling was not exercised.
 
@@ -42,15 +42,24 @@ Edit `.env` and replace every `CHANGE_ME`. Generate secrets with
 `openssl rand -hex 32` for `INTERNAL_TOKEN` and `APP_KEY`; pick any strong
 `POSTGRES_PASSWORD`.
 
-Two choices decide the rest:
+The template is preconfigured for `downradar.pras.my.id` (`SITE_ADDRESS`,
+`PUBLIC_URL`, `NUXT_PUBLIC_SITE_URL`, `SESSION_COOKIE_SECURE=true`), so only the
+secrets need filling in.
 
-- Plain HTTP on the VM's IP (default): `SITE_ADDRESS=:80`,
-  `PUBLIC_URL=http://<vm-ip>`, `SESSION_COOKIE_SECURE=false`. The session cookie
-  is `Secure` by default in the app, and a browser drops it over HTTP, so signing
-  in only works with `false` here.
-- A domain with automatic HTTPS: point its A record at the VM, then
-  `SITE_ADDRESS=downradar.example.com`, `PUBLIC_URL=https://downradar.example.com`,
-  `SESSION_COOKIE_SECURE=true`. Caddy gets the certificate on first request.
+**DNS first.** Create an `A` record `downradar.pras.my.id` -> the VM's public IPv4
+(add an `AAAA` only if the VM has working public IPv6). Check it resolves before
+starting: `dig +short downradar.pras.my.id` must print the VM's IP. Ports 80 and
+443 must be reachable from the internet, since Let's Encrypt validates over them.
+Once DNS resolves, Caddy requests and renews the certificate on its own; there is
+nothing to run. If you start the stack before DNS is ready, Caddy retries with
+backoff and succeeds after it resolves (`deploy/vm/dr.sh logs caddy` shows
+progress); avoid hammering restarts, Let's Encrypt rate-limits failed attempts.
+
+**HTTP fallback (no DNS yet, or testing by IP).** In `.env` set
+`SITE_ADDRESS=:80`, `PUBLIC_URL=http://<vm-ip>`, `NUXT_PUBLIC_SITE_URL=http://<vm-ip>`
+and `SESSION_COOKIE_SECURE=false`, then `deploy/vm/dr.sh up -d`. The app marks its
+session cookie Secure by default and a browser drops that over HTTP, so signing
+in only works with `false`. Switch back to the domain values when DNS is ready.
 
 `SMTP_ADDR` is empty, so alerts and email sign in are off. Set `SMTP_ADDR`,
 `SMTP_USER`, `SMTP_PASSWORD` and `MAIL_FROM` to turn them on. GitHub, Google,
@@ -74,10 +83,10 @@ so re-running is safe.
 
 ```bash
 deploy/vm/dr.sh ps                        # db, redis, api, web, caddy: healthy/running
-curl -s localhost/api/v1/vendors | head -c 200
+curl -s https://downradar.pras.my.id/api/v1/vendors | head -c 200
 ```
 
-Then open `PUBLIC_URL` in a browser. Vendors fill in as the first polls finish
+Then open https://downradar.pras.my.id in a browser (`curl -I https://downradar.pras.my.id` should return 200 with a valid certificate). Vendors fill in as the first polls finish
 (within a minute or so).
 
 ## 6. Test a PR branch
@@ -135,6 +144,6 @@ backup too: losing `APP_KEY` makes saved webhook secrets unreadable.
 - Sign in succeeds but you are not logged in: `SESSION_COOKIE_SECURE=true` over
   plain HTTP.
 - Port 80 in use: stop the host's nginx/apache, or change the `ports` mapping.
-- Caddy cannot get a certificate: DNS not pointing at the VM, or 80/443 blocked.
+- Caddy cannot get a certificate: DNS not pointing at the VM, or 80/443 blocked (check the cloud firewall and `deploy/vm/dr.sh logs caddy`).
 - Docker publishes ports around `ufw`; use the cloud provider's firewall to
   restrict access.
